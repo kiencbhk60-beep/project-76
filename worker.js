@@ -1,0 +1,158 @@
+const json = (v, status = 200, headers = {}) =>
+  Response.json(v, {
+    status,
+    headers: { "Cache-Control": "no-store", ...headers },
+  });
+const hex = (b) =>
+  Array.from(new Uint8Array(b), (n) => n.toString(16).padStart(2, "0")).join(
+    "",
+  );
+async function hash(password, salt) {
+  const enc = new TextEncoder(),
+    k = await crypto.subtle.importKey(
+      "raw",
+      enc.encode(password),
+      "PBKDF2",
+      false,
+      ["deriveBits"],
+    );
+  return hex(
+    await crypto.subtle.deriveBits(
+      {
+        name: "PBKDF2",
+        hash: "SHA-256",
+        salt: enc.encode(salt),
+        iterations: 100000,
+      },
+      k,
+      256,
+    ),
+  );
+}
+export default {
+  async fetch(req, env) {
+    const u = new URL(req.url),
+      p = u.pathname,
+      db = env.DB;
+    if (!p.startsWith("/api/")) return env.ASSETS.fetch(req);
+    if (
+      req.method === "POST" &&
+      req.headers.get("Origin") &&
+      req.headers.get("Origin") !== u.origin
+    )
+      return json({}, 403);
+    const cookie =
+        req.headers.get("Cookie")?.match(/(?:^|; )p76=([a-f0-9-]+)/)?.[1] || "",
+      flags =
+        "; HttpOnly; SameSite=Strict; Path=/" +
+        (u.protocol === "https:" ? "; Secure" : "");
+    try {
+      if (
+        req.method === "POST" &&
+        ["/api/login", "/api/register"].includes(p)
+      ) {
+        const f = await req.json(),
+          email = String(f.email).trim().toLowerCase();
+        if (
+          !/^\S+@\S+\.\S+$/.test(email) ||
+          email.length > 254 ||
+          typeof f.password !== "string" ||
+          f.password.length < 10 ||
+          f.password.length > 256
+        )
+          return json({}, 400);
+        let row = await db
+          .prepare("SELECT * FROM users WHERE email=?")
+          .bind(email)
+          .first();
+        if (p.endsWith("register")) {
+          if (row) return json({}, 409);
+          let salt = crypto.randomUUID();
+          await db
+            .prepare("INSERT INTO users VALUES(?,?,?)")
+            .bind(email, salt, await hash(f.password, salt))
+            .run();
+        } else if (!row || row.hash !== (await hash(f.password, row.salt)))
+          return json({}, 401);
+        let token = crypto.randomUUID() + crypto.randomUUID();
+        await db
+          .prepare("INSERT INTO sessions VALUES(?,?,?)")
+          .bind(token, email, Date.now() + 2592000000)
+          .run();
+        return json({}, 200, {
+          "Set-Cookie": "p76=" + token + flags + "; Max-Age=2592000",
+        });
+      }
+      let session = await db
+        .prepare("SELECT email FROM sessions WHERE token=? AND expires>?")
+        .bind(cookie, Date.now())
+        .first();
+      if (!session) return json({}, 401);
+      let email = session.email;
+      if (p === "/api/logout" && req.method === "POST") {
+        await db
+          .prepare("DELETE FROM sessions WHERE token=?")
+          .bind(cookie)
+          .run();
+        return json({}, 200, { "Set-Cookie": "p76=" + flags + "; Max-Age=0" });
+      }
+      if (p === "/api/session") {
+        let rows = await db
+            .prepare("SELECT * FROM entries WHERE email=?")
+            .bind(email)
+            .all(),
+          data = {};
+        for (let r of rows.results) {
+          data[r.day] ??= {};
+          data[r.day][r.kind] = JSON.parse(r.value);
+        }
+        return json({ email, data });
+      }
+      if (p === "/api/entry" && req.method === "POST") {
+        let { i, key, value } = await req.json();
+        if (
+          !Number.isInteger(i) ||
+          i < 0 ||
+          i > 75 ||
+          !["tasks", "log"].includes(key) ||
+          !value ||
+          typeof value !== "object"
+        )
+          return json({}, 400);
+        if (
+          key === "log" &&
+          value.photo?.startsWith("data:image/jpeg;base64,")
+        ) {
+          const bytes = Uint8Array.from(atob(value.photo.slice(23)), (c) =>
+            c.charCodeAt(0),
+          );
+          if (bytes.length > 700000) return json({}, 413);
+          await env.PHOTOS.put(email + "/" + i, bytes);
+          value.photo = "/api/photo/" + i;
+        }
+        if (JSON.stringify(value).length > 20000) return json({}, 413);
+        await db
+          .prepare(
+            "INSERT INTO entries VALUES(?,?,?,?) ON CONFLICT(email,day,kind) DO UPDATE SET value=excluded.value",
+          )
+          .bind(email, i, key, JSON.stringify(value))
+          .run();
+        return json({});
+      }
+      if (/^\/api\/photo\/\d+$/.test(p)) {
+        let obj = await env.PHOTOS.get(email + "/" + p.split("/").pop());
+        return obj
+          ? new Response(obj.body, {
+              headers: {
+                "Content-Type": "image/jpeg",
+                "Cache-Control": "private,no-store",
+              },
+            })
+          : json({}, 404);
+      }
+      return json({}, 404);
+    } catch {
+      return json({}, 400);
+    }
+  },
+};

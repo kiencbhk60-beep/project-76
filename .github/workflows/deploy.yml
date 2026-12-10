@@ -1,0 +1,31 @@
+name: Deploy PROJECT 76
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: production
+  cancel-in-progress: false
+jobs:
+  deploy:
+    if: vars.CLOUDFLARE_D1_ID != ''
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm run build
+      - name: Apply schema and publish
+        env:
+          CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          DATABASE_ID: ${{ vars.CLOUDFLARE_D1_ID }}
+        run: |
+          node --input-type=module -e "import fs from 'node:fs';const path='wrangler.jsonc';const config=JSON.parse(fs.readFileSync(path));config.d1_databases[0].database_id=process.env.DATABASE_ID;fs.writeFileSync(path,JSON.stringify(config));"
+          npx wrangler d1 execute project-76 --remote --file schema.sql
+          npx wrangler deploy
