@@ -32,9 +32,11 @@ async function hash(password, salt) {
 export default {
   async fetch(req, env) {
     const u = new URL(req.url),
-      p = u.pathname,
+      shared = u.pathname.startsWith("/api/shared/"),
+      p = shared ? "/api/" + u.pathname.slice("/api/shared/".length) : u.pathname,
       db = env.DB;
     if (!p.startsWith("/api/")) return env.ASSETS.fetch(req);
+    if (shared && !["/api/session","/api/profile","/api/entry"].includes(p) && !/^\/api\/photo\/(?:[0-9]|[1-6][0-9]|7[0-5])$/.test(p)) return json({},404);
     if (
       req.method === "POST" &&
       req.headers.get("Origin") &&
@@ -83,7 +85,7 @@ export default {
           "Set-Cookie": "p76=" + token + flags + "; Max-Age=2592000",
         });
       }
-      let session = await db
+      let session = shared ? {email:"PUBLIC JOURNEY"} : await db
         .prepare("SELECT email FROM sessions WHERE token=? AND expires>?")
         .bind(cookie, Date.now())
         .first();
@@ -142,7 +144,7 @@ export default {
           );
           if (bytes.length > 700000) return json({}, 413);
           await env.PHOTOS.put(email + "/" + i, bytes);
-          value.photo = "/api/photo/" + i + (role === "hin" ? "?profile=hin" : "");
+          value.photo = (shared ? "/api/shared/photo/" : "/api/photo/") + i + (role === "hin" ? "?profile=hin" : "");
         }
         if (JSON.stringify(value).length > 20000) return json({}, 413);
         const write = db

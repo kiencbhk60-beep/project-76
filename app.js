@@ -55,8 +55,8 @@ const date = (i) =>
   today = Math.max(0, Math.min(75, raw));
 let selected = today,
   role = "", baseline = null, finalCopy = null, loading = false,
-  user = "",
-  data = JSON.parse(localStorage.getItem("p76") || "{}"),
+  loadError = false,
+  data = {},
   queue = Promise.resolve();
 const day = (i) => data[i] || {},
   task = (i, j) => ({
@@ -97,16 +97,7 @@ const muscle = (i) =>
 function save(i, key, value) {
   data[i] ??= {};
   data[i][key] = value;
-  if (!user) {
-    try {
-      localStorage.setItem("p76", JSON.stringify(data));
-    } catch {
-      alert(
-        "Bộ nhớ thiết bị đã đầy. Hãy sao lưu dữ liệu trước khi đóng trang.",
-      );
-    }
-  }
-  if (user) {
+  {
     const body = JSON.stringify({ i, key, value });
     queue = queue
       .then(() => api("/entry", "POST", body))
@@ -116,13 +107,13 @@ function save(i, key, value) {
   }
 }
 async function api(path, method = "GET", body) {
-  let r = await fetch("/api" + path + "?profile=" + (role || "cin"), {
+  let r = await fetch("/api/shared" + path + "?profile=" + (role || "cin"), {
     method,
     body,
     headers: { "Content-Type": "application/json" },
   });
   if (!r.ok || !r.headers.get("content-type")?.includes("json"))
-    throw Error("Không thể kết nối tài khoản.");
+    throw Error("Không thể tải hồ sơ.");
   return r.json();
 }
 function streak() {
@@ -200,7 +191,7 @@ function title(ic, s) {
 const page = () =>
   navs.find((a) => a[0] === location.hash.slice(1))?.[0] || "home";
 function render() {
-  if (!role || !user || !baseline || loading) return profileGate();
+  if (!role || loadError || !baseline || loading) return profileGate();
   if (role === "hin") return hinPage();
   const p = page(),
     rate = pct(total() / 608);
@@ -217,11 +208,7 @@ function render() {
         "</a>",
     )
     .join("");
-  $("#account").innerHTML =
-    icon("user-round") +
-    "<span>" +
-    (user ? "Cá nhân" : "Tài khoản") +
-    "</span>";
+  $("#account").innerHTML = icon("user-round") + " Đổi người";
   if (p === "home") {
     selected = today;
     app.innerHTML =
@@ -375,7 +362,7 @@ function render() {
 async function chooseProfile(next) {
   loading = true; render();
   await queue;
-  role = next; selected = today; user = ""; baseline = null; data = {}; finalCopy = null;
+  role = next; selected = today; loadError = false; baseline = null; data = {}; finalCopy = null;
   if (location.hash !== "#home") history.replaceState(null,"","#home");
   if (role) await session(); else {loading=false;render();}
 }
@@ -383,18 +370,18 @@ function profileGate() {
   $("nav").innerHTML = "";
   $("#account").hidden = !role;
   $("#account").style.visibility = role ? "" : "hidden";
-  $("#account").innerHTML = icon("user-round") + (user ? " Tài khoản" : " Đăng nhập");
+  $("#account").innerHTML = icon("user-round") + " Đổi người";
   if (loading) {app.innerHTML='<p role="status">Đang mở hồ sơ…</p>';return;}
   app.innerHTML='<section class="hero"><div><div class="eyebrow">Hành trình 76 ngày</div><h1>PROJECT 76</h1><div class="slogan">DON’T PROMISE. PROVE IT.</div></div></section><section class="panel onboard"><h2>'+
-    (!role?'Ai đang vào hành trình?':!user?'Hành trình của '+(role==='cin'?'Cin':'Hìn'):'Điểm xuất phát của '+(role==='cin'?'Cin':'Hìn'))+'</h2><div id="gate-body"></div></section>';
+    (!role?'Ai đang vào hành trình?':loadError?'Hành trình của '+(role==='cin'?'Cin':'Hìn'):'Điểm xuất phát của '+(role==='cin'?'Cin':'Hìn'))+'</h2><div id="gate-body"></div></section>';
   const body=$("#gate-body");
   if (!role) {
-    body.innerHTML='<div class="pair"><button data-role="cin"><b>Cin</b><span>Vào hành trình →</span></button><button data-role="hin"><b>Hìn</b><span>Vào hành trình →</span></button></div>';
+    body.innerHTML='<p>Ai có đường dẫn đều có thể xem và cập nhật hai hành trình, bao gồm số đo và ảnh.</p><div class="pair"><button data-role="cin"><b>Cin</b><span>Vào hành trình →</span></button><button data-role="hin"><b>Hìn</b><span>Vào hành trình →</span></button></div>';
     body.querySelectorAll('button').forEach(b=>b.onclick=()=>chooseProfile(b.dataset.role));return;
   }
-  if (!user) {
-    body.innerHTML='<p>Đăng nhập để lưu và đồng bộ hồ sơ trên các thiết bị.</p><button class="btn" id="enter-account">Đăng nhập / đăng ký</button>';
-    $("#enter-account").onclick=()=>$("#account").click();
+  if (loadError) {
+    body.innerHTML='<p>Chưa tải được hồ sơ. Kiểm tra kết nối rồi thử lại.</p><button id="retry" class="btn">Thử lại</button>';
+    $("#retry").onclick=()=>chooseProfile(role);
   } else {
     body.innerHTML='<form id="setup">'+field("Tên của bạn","name",role==="cin"?"Cin":"Hìn","text",'required maxlength="80"')+
       field("Chiều cao ban đầu (cm)","height","","number",'required min="1" max="300" step="0.1"')+
@@ -421,7 +408,7 @@ async function finalDay(){
     (snapshot?'<p>Đã sao lưu ngày cuối · '+esc(snapshot.updated)+' UTC</p><button type="button" class="link" id="download-final">Tải bản sao cuối kỳ ↓</button>':'')+
     field('Chiều cao cuối kỳ (cm)','height',last.height,'number','required min="1" max="300" step="0.1"')+
     field('Cân nặng cuối kỳ (kg)','kg',last.kg,'number','required min="1" max="500" step="0.1"')+
-    '<p class="sub">Khi lưu, hệ thống sao lưu hồ sơ ban đầu và nhật ký 76 ngày vào tài khoản.</p>',
+    '<p class="sub">Khi lưu, hệ thống sao lưu hồ sơ ban đầu và nhật ký 76 ngày vào hồ sơ chung.</p>',
     async f=>{await queue; const value={...day(75).log,...f};await api('/entry','POST',JSON.stringify({i:75,key:'log',value}));await session();});
   if(snapshot) $("#download-final").onclick=()=>{
     const url=URL.createObjectURL(new Blob([JSON.stringify(snapshot,null,2)],{type:"application/json"}));
@@ -431,7 +418,7 @@ async function finalDay(){
 function hinPage(){
   const p=page(), goals=baseline.goals;
   $("nav").innerHTML=navs.map(([k,t,ic])=>'<a href="#'+k+'" class="'+(p===k?'active':'')+'">'+icon(ic)+t+'</a>').join('');
-  $("#account").innerHTML=icon("user-round")+" Tài khoản";
+  $("#account").innerHTML=icon("user-round")+" Đổi người";
   const done=i=>goals.filter((_,j)=>day(i).tasks?.[j]?.done).length;
   app.innerHTML='<div class="page"><div class="eyebrow">PROJECT 76 · HÌN</div><h1>'+esc(p==='home'?'Hành trình của '+baseline.name:navs.find(n=>n[0]===p)[1])+'</h1></div>';
   if(p==='calendar'){
@@ -520,7 +507,7 @@ function gymJournal(i) {
   const log = day(i).log || {};
   function source(index) {
     const url = day(index).log?.photo || "";
-    return url.startsWith("data:image/jpeg;base64,") || url === "/api/photo/" + index + (role === "hin" ? "?profile=hin" : "") ? url : "";
+    return url.startsWith("data:image/jpeg;base64,") || url === "/api/shared/photo/" + index + (role === "hin" ? "?profile=hin" : "") ? url : "";
   }
   const history = days.filter(index => source(index)).reverse();
   open('<h2>Nhật ký ảnh gym</h2><form id="gym-form"><label class="field">Ngày ghi hình<select id="gym-day">' +
@@ -530,7 +517,7 @@ function gymJournal(i) {
     ' Chưa có ảnh ngày này</span></div><div class="gym-actions"><button type="button" id="take">Chụp ảnh</button><button type="button" id="choose">Chọn từ thư viện</button></div>' +
     '<input type="file" id="camera" accept="image/*" capture="user" hidden><input type="file" id="library" accept="image/*" hidden>' +
     field('Cảm nhận sau buổi tập', 'caption', log.caption || '', 'text', 'maxlength="240"') +
-    '<p role="status" id="gym-status">' + (user ? 'Ảnh riêng tư trong tài khoản của bạn.' : 'Ảnh sẽ lưu trên thiết bị này. Đăng nhập trước khi chụp để đồng bộ.') +
+    '<p role="status" id="gym-status">' + 'Ảnh được chia sẻ với mọi người có đường dẫn.' +
     '</p><button class="btn" id="gym-save">' + (source(i) ? 'Cập nhật ngày này' : 'Lưu ảnh') + '</button></form>' +
     (history.length ? '<h3>Những ngày đã ghi lại</h3><div class="gym-history">' + history.map(index =>
       '<button type="button" data-photo-day="' + index + '"><img loading="lazy" alt="" src="' + esc(source(index)) + '"><span>' + date(index) + '</span></button>').join('') + '</div>' : ''));
@@ -562,12 +549,11 @@ function gymJournal(i) {
     lock(true);
     const value = { ...day(i).log, caption: form.elements.caption.value.trim(), photo: image };
     try {
-      if (user) { await queue; await api('/entry','POST', JSON.stringify({i,key:'log',value})); }
+      { await queue; await api('/entry','POST', JSON.stringify({i,key:'log',value})); }
       const next = {...data, [i]: {...day(i), log:value}};
-      if (!user) localStorage.setItem('p76',JSON.stringify(next));
       data = next;
       gymJournal(i);
-      $("#gym-status").textContent = user ? 'Đã đồng bộ ảnh.' : 'Đã lưu ảnh trên thiết bị.';
+      $("#gym-status").textContent = 'Đã đồng bộ ảnh.';
     } catch { status.textContent = 'Chưa lưu được ảnh. Kiểm tra kết nối hoặc dung lượng rồi thử lại.'; lock(false); }
   };
 }
@@ -692,7 +678,7 @@ function report() {
           esc(day(i).log.note) +
           "</p>" +
           (day(i).log.photo?.startsWith("data:image/jpeg;base64,") ||
-          day(i).log.photo === "/api/photo/" + i
+          day(i).log.photo === "/api/shared/photo/" + i
             ? '<img width="160" src="' + esc(day(i).log.photo) + '">'
             : ""),
       )
@@ -701,7 +687,7 @@ function report() {
   $("#backup").onclick = async () => {
     let snapshot = structuredClone(data);
     for (let d of Object.values(snapshot)) {
-      if (d.log?.photo?.startsWith("/api/photo/")) {
+      if (d.log?.photo?.startsWith("/api/shared/photo/")) {
         let r = await fetch(d.log.photo);
         if (!r.ok) {
           alert("Không tải được ảnh để sao lưu.");
@@ -743,54 +729,15 @@ function report() {
     x.writeFile(b, "PROJECT-76.xlsx");
   };
 }
-$("#account").onclick = () => {
-  open(
-    user
-      ? "<h2>Tài khoản</h2><p>" +
-          esc(user) +
-          '</p><button class="btn" id="logout">Đăng xuất</button>'
-      : '<h2>Tài khoản cá nhân</h2><form id="auth">' +
-          field("Email", "email", "", "email", "required") +
-          field(
-            "Mật khẩu",
-            "password",
-            "",
-            "password",
-            'minlength="10" required',
-          ) +
-          '<button class="btn" value="login">Đăng nhập</button><button class="btn" value="register">Đăng ký</button><p id="msg"></p></form>',
-  );
-  if ($("#logout"))
-    $("#logout").onclick = async () => {
-      await queue;
-      await api("/logout", "POST");
-      location.reload();
-    };
-  if ($("#auth"))
-    $("#auth").onsubmit = async (e) => {
-      e.preventDefault();
-      try {
-        await api(
-          "/" + e.submitter.value,
-          "POST",
-          JSON.stringify(Object.fromEntries(new FormData(e.target))),
-        );
-        await session();
-        dialog.close();
-      } catch {
-        $("#msg").textContent =
-          "Đăng nhập hoặc đăng ký thất bại. Kiểm tra thông tin và kết nối máy chủ.";
-      }
-    };
-};
+$("#account").onclick = () => chooseProfile("");
 async function session() {
   try {
     let s = await api("/session");
-    user = s.email;
+    loadError = false;
     data = s.data;
     baseline = s.baseline;
     finalCopy = s.final;
-  } catch { user=""; data={}; baseline=null; finalCopy=null; }
+  } catch { loadError=true; data={}; baseline=null; finalCopy=null; }
   loading=false;
   render();
 }
