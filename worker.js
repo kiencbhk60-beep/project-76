@@ -36,7 +36,7 @@ export default {
       p = shared ? "/api/" + u.pathname.slice("/api/shared/".length) : u.pathname,
       db = env.DB;
     if (!p.startsWith("/api/")) return env.ASSETS.fetch(req);
-    if (shared && !["/api/session","/api/profile","/api/entry"].includes(p) && !/^\/api\/photo\/(?:[0-9]|[1-6][0-9]|7[0-5])$/.test(p)) return json({},404);
+    if (shared && !["/api/session","/api/profile","/api/entry","/api/progress"].includes(p) && !/^\/api\/photo\/(?:[0-9]|[1-6][0-9]|7[0-5])$/.test(p)) return json({},404);
     if (
       req.method === "POST" &&
       req.headers.get("Origin") &&
@@ -93,6 +93,15 @@ export default {
       const role = u.searchParams.get("profile") || "cin";
       if (!["cin","hin"].includes(role)) return json({},400);
       const email = role === "hin" ? "HIN " + session.email : session.email;
+      if (shared && p === "/api/progress") {
+        const index=u.searchParams.get("day");
+        if (!/^(?:[0-9]|[1-6][0-9]|7[0-5])$/.test(index)) return json({},400);
+        const row=await db.prepare("SELECT baseline,(SELECT value FROM entries WHERE email=owner AND day=? AND kind='tasks') AS tasks FROM profiles WHERE owner=?").bind(Number(index),email).first();
+        if (!row) return json(null);
+        const total=role==="cin"?8:JSON.parse(row.baseline).goals.length;
+        const tasks=JSON.parse(row.tasks)||{};
+        return json({total,done:Array.from({length:total},(_,i)=>tasks[i]?.done===true).filter(Boolean).length});
+      }
       if (p === "/api/profile" && req.method === "POST") {
         const f = await req.json();
         if (typeof f.name !== "string" || !f.name.trim() || f.name.length > 80 ||

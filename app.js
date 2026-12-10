@@ -1,3 +1,4 @@
+import {pepLines} from "./pep.js";
 const $ = (s) => document.querySelector(s),
   app = $("#app"),
   modal = $("#modal"),
@@ -399,6 +400,31 @@ function profileBar() {
   app.insertAdjacentHTML("afterbegin",'<div class="profile-strip"><strong>'+esc(baseline.name)+'</strong><span>'+baseline.height+' cm · '+baseline.kg+' kg ban đầu</span><button class="link" id="finish">Tổng kết ngày 76</button><button class="link" id="switch-person">Đổi hồ sơ</button></div>');
   $("#switch-person").onclick=()=>chooseProfile("");
   $("#finish").onclick=finalDay;
+  if(page()==="home"){
+    $(".profile-strip").insertAdjacentHTML("afterend",'<aside class="pep-note"><span aria-hidden="true">✦</span><p></p><button type="button" aria-label="Đổi lời cổ vũ" title="Đổi câu">↻</button></aside>');
+    const note=$(".pep-note");
+    note.querySelector("button").onclick=()=>refreshPep(note);
+    refreshPep(note);
+  }
+}
+let previousPep="";
+async function refreshPep(note){
+  const now=new Date();
+  const i=(Date.UTC(now.getFullYear(),now.getMonth(),now.getDate())-Date.UTC(2026,11,15))/86400000;
+  const total=role==="cin"?defaults.length:baseline.goals.length;
+  const own=Array.from({length:total},(_,j)=>day(i).tasks?.[j]?.done===true).filter(Boolean).length;
+  const button=note.querySelector("button");button.disabled=true;
+  let peer=null;
+  if(i>=0 && i<76){
+    try{
+      const res=await fetch("/api/shared/progress?day="+i+"&profile="+(role==="cin"?"hin":"cin"),{signal:AbortSignal.timeout(4000)});
+      if(res.ok)peer=await res.json();
+    }catch{}
+  }
+  if(!note.isConnected)return;
+  const choices=pepLines(role,i,own,total,peer).filter(line=>line!==previousPep);
+  previousPep=choices[Math.floor(Math.random()*choices.length)];
+  note.querySelector("p").textContent=previousPep;button.disabled=false;
 }
 async function finalDay(){
   await queue;
@@ -433,7 +459,7 @@ function hinPage(){
       goals.map((g,j)=>'<label class="task"><input type="checkbox" data-hgoal="'+j+'" '+(day(selected).tasks?.[j]?.done?'checked':'')+'>'+esc(g)+'</label>').join('')+
       '<button class="btn" id="hin-weight">Ghi cân nặng</button><button class="btn" id="hin-photo">Nhật ký ảnh</button></section>');
     $("#hin-date").onchange=e=>{selected=+e.target.value;if(p==='home')location.hash='tasks';else render();};
-    app.querySelectorAll('[data-hgoal]').forEach(c=>c.onchange=()=>save(selected,'tasks',{...day(selected).tasks,[c.dataset.hgoal]:{done:c.checked}}));
+    app.querySelectorAll('[data-hgoal]').forEach(c=>c.onchange=()=>{save(selected,'tasks',{...day(selected).tasks,[c.dataset.hgoal]:{done:c.checked}});render();});
     $("#hin-photo").onclick=()=>gymJournal(selected);
     $("#hin-weight").onclick=()=>form('Cân nặng ngày '+date(selected),field('Cân nặng (kg)','kg',day(selected).log?.kg,'number','required min="1" max="500" step="0.1"'),f=>save(selected,'log',{...day(selected).log,...f}));
   }
