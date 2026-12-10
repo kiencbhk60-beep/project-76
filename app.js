@@ -54,6 +54,7 @@ const date = (i) =>
   ),
   today = Math.max(0, Math.min(75, raw));
 let selected = today,
+  role = "", baseline = null, finalCopy = null, loading = false,
   user = "",
   data = JSON.parse(localStorage.getItem("p76") || "{}"),
   queue = Promise.resolve();
@@ -115,7 +116,7 @@ function save(i, key, value) {
   }
 }
 async function api(path, method = "GET", body) {
-  let r = await fetch("/api" + path, {
+  let r = await fetch("/api" + path + "?profile=" + (role || "cin"), {
     method,
     body,
     headers: { "Content-Type": "application/json" },
@@ -199,6 +200,8 @@ function title(ic, s) {
 const page = () =>
   navs.find((a) => a[0] === location.hash.slice(1))?.[0] || "home";
 function render() {
+  if (!role || !user || !baseline || loading) return profileGate();
+  if (role === "hin") return hinPage();
   const p = page(),
     rate = pct(total() / 608);
   $("nav").innerHTML = navs
@@ -367,6 +370,87 @@ function render() {
     };
   if ($("#record")) $("#record").onclick = record;
   if ($("[data-go]")) $("[data-go]").onclick = () => (location.hash = "tasks");
+  profileBar();
+}
+async function chooseProfile(next) {
+  loading = true; render();
+  await queue;
+  role = next; selected = today; user = ""; baseline = null; data = {}; finalCopy = null;
+  if (location.hash !== "#home") history.replaceState(null,"","#home");
+  if (role) await session(); else {loading=false;render();}
+}
+function profileGate() {
+  $("nav").innerHTML = "";
+  $("#account").hidden = !role;
+  $("#account").style.visibility = role ? "" : "hidden";
+  $("#account").innerHTML = icon("user-round") + (user ? " Tài khoản" : " Đăng nhập");
+  if (loading) {app.innerHTML='<p role="status">Đang mở hồ sơ…</p>';return;}
+  app.innerHTML='<section class="hero"><div><div class="eyebrow">Hành trình 76 ngày</div><h1>PROJECT 76</h1><div class="slogan">DON’T PROMISE. PROVE IT.</div></div></section><section class="panel onboard"><h2>'+
+    (!role?'Ai đang vào hành trình?':!user?'Hành trình của '+(role==='cin'?'Cin':'Hìn'):'Điểm xuất phát của '+(role==='cin'?'Cin':'Hìn'))+'</h2><div id="gate-body"></div></section>';
+  const body=$("#gate-body");
+  if (!role) {
+    body.innerHTML='<div class="pair"><button data-role="cin"><b>Cin</b><span>Vào hành trình →</span></button><button data-role="hin"><b>Hìn</b><span>Vào hành trình →</span></button></div>';
+    body.querySelectorAll('button').forEach(b=>b.onclick=()=>chooseProfile(b.dataset.role));return;
+  }
+  if (!user) {
+    body.innerHTML='<p>Đăng nhập để lưu và đồng bộ hồ sơ trên các thiết bị.</p><button class="btn" id="enter-account">Đăng nhập / đăng ký</button>';
+    $("#enter-account").onclick=()=>$("#account").click();
+  } else {
+    body.innerHTML='<form id="setup">'+field("Tên của bạn","name",role==="cin"?"Cin":"Hìn","text",'required maxlength="80"')+
+      field("Chiều cao ban đầu (cm)","height","","number",'required min="1" max="300" step="0.1"')+
+      field("Cân nặng ban đầu (kg)","kg","","number",'required min="1" max="500" step="0.1"')+
+      (role==="hin"?'<label class="field">Mục tiêu hằng ngày của Hìn (mỗi dòng một mục tiêu)<textarea required name="goals" rows="4" placeholder="Ví dụ: Đi bộ 20 phút"></textarea></label>':'')+
+      '<p class="sub">Số đo này sẽ được giữ làm mốc so sánh vào ngày cuối.</p><button class="btn">Lưu và bắt đầu</button><p role="status"></p></form>';
+    $("#setup").onsubmit=async e=>{e.preventDefault();const el=e.currentTarget,f=Object.fromEntries(new FormData(el));el.querySelector("button").disabled=true;
+      try {await api("/profile","POST",JSON.stringify({...f,kg:Number(f.kg),height:Number(f.height),goals:(f.goals||"").split(/\r?\n/).map(g=>g.trim()).filter(Boolean)}));await session();}
+      catch {el.querySelector('[role=status]').textContent='Chưa lưu được hồ sơ. Kiểm tra kết nối và nhập tối đa 20 mục tiêu, mỗi mục tiêu tối đa 160 ký tự.';el.querySelector("button").disabled=false;}};
+  }
+  body.insertAdjacentHTML('beforeend','<button class="link" id="other-person">← Chọn lại người dùng</button>');
+  $("#other-person").onclick=()=>chooseProfile("");
+}
+function profileBar() {
+  app.insertAdjacentHTML("afterbegin",'<div class="profile-strip"><strong>'+esc(baseline.name)+'</strong><span>'+baseline.height+' cm · '+baseline.kg+' kg ban đầu</span><button class="link" id="finish">Tổng kết ngày 76</button><button class="link" id="switch-person">Đổi hồ sơ</button></div>');
+  $("#switch-person").onclick=()=>chooseProfile("");
+  $("#finish").onclick=finalDay;
+}
+async function finalDay(){
+  await queue;
+  const snapshot=(await api("/session")).final;
+  const last=day(75).log||{};
+  form('Tổng kết ngày 28/02/2027','<p>'+esc(baseline.name)+' · Ban đầu: '+baseline.height+' cm, '+baseline.kg+' kg</p>'+
+    (snapshot?'<p>Đã sao lưu ngày cuối · '+esc(snapshot.updated)+' UTC</p><button type="button" class="link" id="download-final">Tải bản sao cuối kỳ ↓</button>':'')+
+    field('Chiều cao cuối kỳ (cm)','height',last.height,'number','required min="1" max="300" step="0.1"')+
+    field('Cân nặng cuối kỳ (kg)','kg',last.kg,'number','required min="1" max="500" step="0.1"')+
+    '<p class="sub">Khi lưu, hệ thống sao lưu hồ sơ ban đầu và nhật ký 76 ngày vào tài khoản.</p>',
+    async f=>{await queue; const value={...day(75).log,...f};await api('/entry','POST',JSON.stringify({i:75,key:'log',value}));await session();});
+  if(snapshot) $("#download-final").onclick=()=>{
+    const url=URL.createObjectURL(new Blob([JSON.stringify(snapshot,null,2)],{type:"application/json"}));
+    const a=document.createElement("a");a.href=url;a.download="project-76-"+role+"-tong-ket.json";a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);
+  };
+}
+function hinPage(){
+  const p=page(), goals=baseline.goals;
+  $("nav").innerHTML=navs.map(([k,t,ic])=>'<a href="#'+k+'" class="'+(p===k?'active':'')+'">'+icon(ic)+t+'</a>').join('');
+  $("#account").innerHTML=icon("user-round")+" Tài khoản";
+  const done=i=>goals.filter((_,j)=>day(i).tasks?.[j]?.done).length;
+  app.innerHTML='<div class="page"><div class="eyebrow">PROJECT 76 · HÌN</div><h1>'+esc(p==='home'?'Hành trình của '+baseline.name:navs.find(n=>n[0]===p)[1])+'</h1></div>';
+  if(p==='calendar'){
+    app.insertAdjacentHTML('beforeend','<div class="grid">'+days.map(i=>'<button data-hday="'+i+'" class="tile '+(done(i)===goals.length?'green':done(i)?'yellow':i<raw?'red':'gray')+'">'+date(i)+'</button>').join('')+'</div>');
+    app.querySelectorAll('[data-hday]').forEach(b=>b.onclick=()=>{selected=+b.dataset.hday;location.hash='tasks'}); 
+  } else if(p==='reports'){
+    app.insertAdjacentHTML('beforeend','<section class="panel"><h2>Mục tiêu của Hìn</h2>'+goals.map((g,j)=>'<p>'+esc(g)+' · '+days.filter(i=>day(i).tasks?.[j]?.done).length+'/76 ngày</p>').join('')+
+      '<h3>Cân nặng đã ghi nhận</h3><p>Ban đầu · '+baseline.kg+' kg</p>'+days.filter(i=>day(i).log?.kg).map(i=>'<p>'+date(i)+' · '+esc(day(i).log.kg)+' kg</p>').join('')+'</section>');
+  } else {
+    if(p==='home')selected=today;
+    app.insertAdjacentHTML('beforeend','<section class="panel"><div class="section"><h2>Mục tiêu của Hìn</h2><select id="hin-date">'+days.map(i=>'<option value="'+i+'" '+(i===selected?'selected':'')+'>'+date(i)+'</option>').join('')+'</select></div>'+
+      goals.map((g,j)=>'<label class="task"><input type="checkbox" data-hgoal="'+j+'" '+(day(selected).tasks?.[j]?.done?'checked':'')+'>'+esc(g)+'</label>').join('')+
+      '<button class="btn" id="hin-weight">Ghi cân nặng</button><button class="btn" id="hin-photo">Nhật ký ảnh</button></section>');
+    $("#hin-date").onchange=e=>{selected=+e.target.value;if(p==='home')location.hash='tasks';else render();};
+    app.querySelectorAll('[data-hgoal]').forEach(c=>c.onchange=()=>save(selected,'tasks',{...day(selected).tasks,[c.dataset.hgoal]:{done:c.checked}}));
+    $("#hin-photo").onclick=()=>gymJournal(selected);
+    $("#hin-weight").onclick=()=>form('Cân nặng ngày '+date(selected),field('Cân nặng (kg)','kg',day(selected).log?.kg,'number','required min="1" max="500" step="0.1"'),f=>save(selected,'log',{...day(selected).log,...f}));
+  }
+  profileBar();
 }
 function open(html) {
   modal.innerHTML = html;
@@ -436,7 +520,7 @@ function gymJournal(i) {
   const log = day(i).log || {};
   function source(index) {
     const url = day(index).log?.photo || "";
-    return url.startsWith("data:image/jpeg;base64,") || url === "/api/photo/" + index ? url : "";
+    return url.startsWith("data:image/jpeg;base64,") || url === "/api/photo/" + index + (role === "hin" ? "?profile=hin" : "") ? url : "";
   }
   const history = days.filter(index => source(index)).reverse();
   open('<h2>Nhật ký ảnh gym</h2><form id="gym-form"><label class="field">Ngày ghi hình<select id="gym-day">' +
@@ -630,7 +714,7 @@ function report() {
       }
     }
     let a = document.createElement("a");
-    a.href = URL.createObjectURL(new Blob([JSON.stringify(snapshot)]));
+    a.href = URL.createObjectURL(new Blob([JSON.stringify({baseline, final: (await api("/session")).final, days:snapshot})]));
     a.download = "project76.json";
     a.click();
     setTimeout(() => URL.revokeObjectURL(a.href), 1000);
@@ -704,14 +788,16 @@ async function session() {
     let s = await api("/session");
     user = s.email;
     data = s.data;
-    render();
-  } catch {}
+    baseline = s.baseline;
+    finalCopy = s.final;
+  } catch { user=""; data={}; baseline=null; finalCopy=null; }
+  loading=false;
+  render();
 }
 window.onhashchange = () => {
   render();
   window.scrollTo(0, 0);
 };
 render();
-session();
 if ("serviceWorker" in navigator && import.meta.env.PROD)
   navigator.serviceWorker.register("/sw.js");

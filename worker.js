@@ -88,7 +88,20 @@ export default {
         .bind(cookie, Date.now())
         .first();
       if (!session) return json({}, 401);
-      let email = session.email;
+      const role = u.searchParams.get("profile") || "cin";
+      if (!["cin","hin"].includes(role)) return json({},400);
+      const email = role === "hin" ? "HIN " + session.email : session.email;
+      if (p === "/api/profile" && req.method === "POST") {
+        const f = await req.json();
+        if (typeof f.name !== "string" || !f.name.trim() || f.name.length > 80 ||
+            !Number.isFinite(f.height) || f.height <= 0 || f.height > 300 ||
+            !Number.isFinite(f.kg) || f.kg <= 0 || f.kg > 500 ||
+            !Array.isArray(f.goals) || f.goals.length > 20 || (role === "hin" && !f.goals.length) ||
+            f.goals.some(g => typeof g !== "string" || !g.trim() || g.length > 160)) return json({},400);
+        const baseline = {name:f.name.trim(),height:f.height,kg:f.kg,goals:f.goals,created:new Date().toISOString()};
+        const result = await db.prepare("INSERT OR IGNORE INTO profiles(owner,baseline) VALUES(?,?)").bind(email,JSON.stringify(baseline)).run();
+        return result.meta.changes ? json(baseline) : json({},409);
+      }
       if (p === "/api/logout" && req.method === "POST") {
         await db
           .prepare("DELETE FROM sessions WHERE token=?")
@@ -106,7 +119,8 @@ export default {
           data[r.day] ??= {};
           data[r.day][r.kind] = JSON.parse(r.value);
         }
-        return json({ email, data });
+        const profile = await db.prepare("SELECT baseline,final FROM profiles WHERE owner=?").bind(email).first();
+        return json({ email:session.email, data, baseline:profile && JSON.parse(profile.baseline), final:profile && JSON.parse(profile.final) });
       }
       if (p === "/api/entry" && req.method === "POST") {
         let { i, key, value } = await req.json();
@@ -128,15 +142,17 @@ export default {
           );
           if (bytes.length > 700000) return json({}, 413);
           await env.PHOTOS.put(email + "/" + i, bytes);
-          value.photo = "/api/photo/" + i;
+          value.photo = "/api/photo/" + i + (role === "hin" ? "?profile=hin" : "");
         }
         if (JSON.stringify(value).length > 20000) return json({}, 413);
-        await db
+        const write = db
           .prepare(
             "INSERT INTO entries VALUES(?,?,?,?) ON CONFLICT(email,day,kind) DO UPDATE SET value=excluded.value",
           )
-          .bind(email, i, key, JSON.stringify(value))
-          .run();
+          .bind(email, i, key, JSON.stringify(value));
+        if (i === 75) {
+          await db.batch([write,db.prepare("UPDATE profiles SET final=json_object('baseline',json(baseline),'updated',CURRENT_TIMESTAMP,'entries',json((SELECT json_group_array(json_object('day',day,'kind',kind,'value',json(value))) FROM entries WHERE email=?))) WHERE owner=?").bind(email,email)]);
+        } else await write.run();
         return json({});
       }
       if (/^\/api\/photo\/\d+$/.test(p)) {
