@@ -224,7 +224,7 @@ function render() {
     app.innerHTML =
       '<section class="hero"><div><div class="eyebrow">Hành trình 76 ngày</div><h1>PROJECT 76</h1><div class="slogan">DON’T PROMISE. PROVE IT.</div><div class="date">' +
       icon("calendar-days") +
-      '15.12.2026 <span>—</span> 28.02.2027</div></div><div class="stamp">' +
+      '15.12.2026 <span>—</span> 28.02.2027</div><button class="gym-launch" id="gym-launch">' + icon("camera") + ' Nhật ký ảnh gym</button></div><div class="stamp">' +
       icon("mountain") +
       ' &nbsp; REBUILD YOURSELF</div></section><div class="stats">' +
       stat(
@@ -280,6 +280,7 @@ function render() {
         .join("") +
       "</section></div>";
   }
+  if ($("#gym-launch")) $("#gym-launch").onclick = () => gymJournal(today);
   if (p === "tasks")
     app.innerHTML =
       '<div class="page"><h1>Nhiệm vụ hằng ngày</h1></div><div class="panel"><div class="section"><h2>Ngày ' +
@@ -420,6 +421,72 @@ const metrics = [
   ["S", "Điểm Nói", 200],
   ["W", "Điểm Viết", 200],
 ];
+async function resizePhoto(file) {
+  const bmp = await createImageBitmap(file);
+  try {
+    const c = document.createElement("canvas");
+    const scale = Math.min(1, 800 / bmp.width, 800 / bmp.height);
+    c.width = Math.max(1, Math.round(bmp.width * scale));
+    c.height = Math.max(1, Math.round(bmp.height * scale));
+    c.getContext("2d").drawImage(bmp, 0, 0, c.width, c.height);
+    return c.toDataURL("image/jpeg", 0.72);
+  } finally { bmp.close(); }
+}
+function gymJournal(i) {
+  const log = day(i).log || {};
+  function source(index) {
+    const url = day(index).log?.photo || "";
+    return url.startsWith("data:image/jpeg;base64,") || url === "/api/photo/" + index ? url : "";
+  }
+  const history = days.filter(index => source(index)).reverse();
+  open('<h2>Nhật ký ảnh gym</h2><form id="gym-form"><label class="field">Ngày ghi hình<select id="gym-day">' +
+    days.map(index => '<option value="' + index + '"' + (index === i ? ' selected' : '') + '>' + date(index) + '</option>').join('') +
+    '</select></label><div class="gym-frame"><img id="gym-preview" alt="Ảnh tập gym ngày ' + date(i) + '"' +
+    (source(i) ? ' src="' + esc(source(i)) + '"' : ' hidden') + '><span id="gym-empty"' + (source(i) ? ' hidden' : '') + '>' + icon("camera") +
+    ' Chưa có ảnh ngày này</span></div><div class="gym-actions"><button type="button" id="take">Chụp ảnh</button><button type="button" id="choose">Chọn từ thư viện</button></div>' +
+    '<input type="file" id="camera" accept="image/*" capture="user" hidden><input type="file" id="library" accept="image/*" hidden>' +
+    field('Cảm nhận sau buổi tập', 'caption', log.caption || '', 'text', 'maxlength="240"') +
+    '<p role="status" id="gym-status">' + (user ? 'Ảnh riêng tư trong tài khoản của bạn.' : 'Ảnh sẽ lưu trên thiết bị này. Đăng nhập trước khi chụp để đồng bộ.') +
+    '</p><button class="btn" id="gym-save">' + (source(i) ? 'Cập nhật ngày này' : 'Lưu ảnh') + '</button></form>' +
+    (history.length ? '<h3>Những ngày đã ghi lại</h3><div class="gym-history">' + history.map(index =>
+      '<button type="button" data-photo-day="' + index + '"><img loading="lazy" alt="" src="' + esc(source(index)) + '"><span>' + date(index) + '</span></button>').join('') + '</div>' : ''));
+  let image = source(i), busy = false;
+  const form = $("#gym-form"), status = $("#gym-status"), preview = $("#gym-preview");
+  function lock(value) {
+    busy = value;
+    form.querySelectorAll('button,select').forEach(el => el.disabled = value);
+  }
+  $("#gym-day").onchange = e => gymJournal(Number(e.target.value));
+  modal.querySelectorAll('[data-photo-day]').forEach(el => el.onclick = () => { if (!busy) gymJournal(Number(el.dataset.photoDay)); });
+  $("#take").onclick = () => $("#camera").click();
+  $("#choose").onclick = () => $("#library").click();
+  form.querySelectorAll('input[type=file]').forEach(input => input.onchange = async () => {
+    if (!input.files.length) return;
+    lock(true);
+    try {
+      image = await resizePhoto(input.files[0]);
+      preview.src = image;
+      preview.hidden = false;
+      form.querySelector('#gym-empty').hidden = true;
+      status.textContent = 'Ảnh đã sẵn sàng. Nhấn lưu để ghi lại.';
+    } catch { status.textContent = 'Không đọc được ảnh. Hãy chọn ảnh JPEG hoặc PNG.'; }
+    finally { lock(false); }
+  });
+  form.onsubmit = async e => {
+    e.preventDefault();
+    if (!image || busy) { status.textContent = 'Hãy chụp hoặc chọn một ảnh.'; return; }
+    lock(true);
+    const value = { ...day(i).log, caption: form.elements.caption.value.trim(), photo: image };
+    try {
+      if (user) { await queue; await api('/entry','POST', JSON.stringify({i,key:'log',value})); }
+      const next = {...data, [i]: {...day(i), log:value}};
+      if (!user) localStorage.setItem('p76',JSON.stringify(next));
+      data = next;
+      gymJournal(i);
+      $("#gym-status").textContent = user ? 'Đã đồng bộ ảnh.' : 'Đã lưu ảnh trên thiết bị.';
+    } catch { status.textContent = 'Chưa lưu được ảnh. Kiểm tra kết nối hoặc dung lượng rồi thử lại.'; lock(false); }
+  };
+}
 function record() {
   let v = day(selected).log || {};
   form(
@@ -440,16 +507,10 @@ function record() {
     async (f) => {
       let photo = v.photo;
       if (f.pic.size) {
-        let bmp = await createImageBitmap(f.pic),
-          c = document.createElement("canvas"),
-          scale = Math.min(1, 640 / bmp.width, 640 / bmp.height);
-        c.width = bmp.width * scale;
-        c.height = bmp.height * scale;
-        c.getContext("2d").drawImage(bmp, 0, 0, c.width, c.height);
-        photo = c.toDataURL("image/jpeg", 0.65);
+        photo = await resizePhoto(f.pic);
       }
       delete f.pic;
-      save(selected, "log", { ...f, photo });
+      save(selected, "log", { ...v, ...f, photo });
     },
   );
 }

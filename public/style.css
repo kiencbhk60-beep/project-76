@@ -488,3 +488,8 @@ footer span {
     font-size: 11px;
   }
 }
+.gym-launch{display:inline-flex;align-items:center;gap:8px;background:#ff8f52;color:#20231f;font-weight:700;padding:9px 14px;border-radius:4px;margin-top:14px}
+.gym-frame{width:min(100%,320px);aspect-ratio:1;margin:auto;background:#252c23;color:#dedfd6;border-radius:16px;overflow:hidden;display:grid;place-items:center}
+.gym-frame img{width:100%;height:100%;object-fit:contain}.gym-frame span .ico{display:block;margin:0 auto 10px;width:30px;height:30px}
+.gym-actions{display:flex;justify-content:center;gap:8px;margin:12px}.gym-actions button{border:1px solid #b7bbad;border-radius:4px;padding:8px 12px}
+#gym-status{font-size:12px;color:#59634e}.gym-history{display:flex;overflow-x:auto;gap:8px;padding:9px 0}.gym-history button{padding:0}.gym-history img{width:75px;height:75px;object-fit:cover;border-radius:6px}.gym-history span{display:block;font-size:11px}
