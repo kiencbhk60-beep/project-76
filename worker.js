@@ -1,3 +1,4 @@
+import {notifyCompletion,pushSettings} from "./push.js";
 const json = (v, status = 200, headers = {}) =>
   Response.json(v, {
     status,
@@ -30,7 +31,7 @@ async function hash(password, salt) {
   );
 }
 export default {
-  async fetch(req, env) {
+  async fetch(req, env, ctx) {
     const u = new URL(req.url),
       shared = u.pathname.startsWith("/api/shared/"),
       p = shared ? "/api/" + u.pathname.slice("/api/shared/".length) : u.pathname,
@@ -49,6 +50,7 @@ export default {
         "; HttpOnly; SameSite=Strict; Path=/" +
         (u.protocol === "https:" ? "; Secure" : "");
     try {
+      if (p === "/api/push") return await pushSettings(req,env);
       if (
         req.method === "POST" &&
         ["/api/login", "/api/register"].includes(p)
@@ -164,6 +166,7 @@ export default {
         if (i === 75) {
           await db.batch([write,db.prepare("UPDATE profiles SET final=json_object('baseline',json(baseline),'updated',CURRENT_TIMESTAMP,'entries',json((SELECT json_group_array(json_object('day',day,'kind',kind,'value',json(value))) FROM entries WHERE email=?))) WHERE owner=?").bind(email,email)]);
         } else await write.run();
+        if (shared && key === "tasks") ctx.waitUntil(notifyCompletion(env,role,i,value));
         return json({});
       }
       if (/^\/api\/photo\/\d+$/.test(p)) {

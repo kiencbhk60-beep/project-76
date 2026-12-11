@@ -1,4 +1,5 @@
 import {pepLines} from "./pep.js";
+import {mountNotifications} from "./notifications.js";
 const $ = (s) => document.querySelector(s),
   app = $("#app"),
   modal = $("#modal"),
@@ -378,7 +379,7 @@ function profileGate() {
   const body=$("#gate-body");
   if (!role) {
     body.innerHTML='<p>Ai có đường dẫn đều có thể xem và cập nhật hai hành trình, bao gồm số đo và ảnh.</p><div class="pair"><button data-role="cin"><b>Cin</b><span>Vào hành trình →</span></button><button data-role="hin"><b>Hìn</b><span>Vào hành trình →</span></button></div>';
-    body.querySelectorAll('button').forEach(b=>b.onclick=()=>chooseProfile(b.dataset.role));return;
+    body.querySelectorAll('button').forEach(b=>b.onclick=()=>chooseProfile(b.dataset.role));mountNotifications(body);return;
   }
   if (loadError) {
     body.innerHTML='<p>Chưa tải được hồ sơ. Kiểm tra kết nối rồi thử lại.</p><button id="retry" class="btn">Thử lại</button>';
@@ -400,6 +401,8 @@ function profileBar() {
   app.insertAdjacentHTML("afterbegin",'<div class="profile-strip"><strong>'+esc(baseline.name)+'</strong><span>'+baseline.height+' cm · '+baseline.kg+' kg ban đầu</span><button class="link" id="finish">Tổng kết ngày 76</button><button class="link" id="switch-person">Đổi hồ sơ</button></div>');
   $("#switch-person").onclick=()=>chooseProfile("");
   $("#finish").onclick=finalDay;
+  $(".profile-strip").insertAdjacentHTML("beforeend",'<button class="link" id="notify-settings">Thông báo</button>');
+  $("#notify-settings").onclick=()=>{open("");mountNotifications(modal);};
   if(page()==="home"){
     $(".profile-strip").insertAdjacentHTML("afterend",'<aside class="pep-note"><span aria-hidden="true">✦</span><p></p><button type="button" aria-label="Đổi lời cổ vũ" title="Đổi câu">↻</button></aside>');
     const note=$(".pep-note");
