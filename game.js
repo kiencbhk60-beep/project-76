@@ -77,7 +77,7 @@ export async function gameState(env,role,action){
     const tasks=await env.DB.prepare("SELECT email,day,value FROM entries WHERE kind='tasks' AND email IN ('PUBLIC JOURNEY','HIN PUBLIC JOURNEY')").all();
     for(const t of tasks.results)entries[t.email==="PUBLIC JOURNEY"?"cin":"hin"][t.day]=JSON.parse(t.value);
     const currentDay=journeyDay();
-    const previousTasks=state[role]?.earned[currentDay]?.tasks || [];
+    const previousTasks=[...(state[role]?.earned[currentDay]?.tasks || [])];
     advance(state,profiles,entries,currentDay);
     const rewardedTasks=(state[role]?.earned[currentDay]?.tasks || []).filter(task=>!previousTasks.includes(task));
     if(action)transact(state,role,action);
