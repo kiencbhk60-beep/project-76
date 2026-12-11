@@ -168,7 +168,9 @@ function tasks(i, edit) {
         ">" +
         square(d[2], d[3]) +
         "<div><strong>" +
-        esc(t.name) +
+        (d[2] === 2
+          ? '<a class="study-link" href="https://penciltest.ai/dashboard" target="_blank" rel="noopener noreferrer">' + esc(t.name) + '</a>'
+          : esc(t.name)) +
         "</strong><small>" +
         groups[d[2]][0] +
         (t.note ? " · " + esc(t.note) : "") +
