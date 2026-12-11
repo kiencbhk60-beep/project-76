@@ -1,6 +1,7 @@
 import {pepLines} from "./pep.js";
 import {mountNotifications} from "./notifications.js";
 import {mountShop} from "./shop.js";
+import {drawPixelScene} from "./pixel-scene.js";
 const $ = (s) => document.querySelector(s),
   app = $("#app"),
   modal = $("#modal"),
@@ -380,6 +381,7 @@ function profileGate() {
   if (loading) {app.innerHTML='<p role="status">Đang mở hồ sơ…</p>';return;}
   app.innerHTML='<section class="hero"><div><div class="eyebrow">Hành trình 76 ngày</div><h1>PROJECT 76</h1><div class="slogan">DON’T PROMISE. PROVE IT.</div></div></section><section class="panel onboard"><h2>'+
     (!role?'Ai đang vào hành trình?':loadError?'Hành trình của '+(role==='cin'?'Cin':'Hìn'):'Điểm xuất phát của '+(role==='cin'?'Cin':'Hìn'))+'</h2><div id="gate-body"></div></section>';
+  drawPixelScene($(".hero"));
   const body=$("#gate-body");
   if (!role) {
     body.innerHTML='<p>Ai có đường dẫn đều có thể xem và cập nhật hai hành trình, bao gồm số đo và ảnh.</p><div class="pair"><button data-role="cin"><b>Cin</b><span>Vào hành trình →</span></button><button data-role="hin"><b>Hìn</b><span>Vào hành trình →</span></button></div>';
@@ -402,6 +404,7 @@ function profileGate() {
   $("#other-person").onclick=()=>chooseProfile("");
 }
 function profileBar() {
+  if($(".hero"))drawPixelScene($(".hero"));
   mountShop(app,role);
   app.insertAdjacentHTML("afterbegin",'<div class="profile-strip"><strong>'+esc(baseline.name)+'</strong><span>'+baseline.height+' cm · '+baseline.kg+' kg ban đầu</span><button class="link" id="finish">Tổng kết ngày 76</button><button class="link" id="switch-person">Đổi hồ sơ</button></div>');
   $("#switch-person").onclick=()=>chooseProfile("");
