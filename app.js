@@ -98,18 +98,37 @@ const muscle = (i) =>
       "Phục hồi",
     ][i % 7],
   skill = (i) => ["Nghe", "Đọc", "Nói", "Viết"][i % 4];
-function save(i, key, value) {
+function save(i, key, value, rewardOrigin) {
   data[i] ??= {};
   data[i][key] = value;
   {
     const body = JSON.stringify({ i, key, value });
     queue = queue
       .then(() => api("/entry", "POST", body))
-      .then(() => window.dispatchEvent(new Event("game-updated")))
+      .then(result => {
+        window.dispatchEvent(new Event("game-updated"));
+        if(rewardOrigin && role===rewardOrigin.role && result.rewardedTasks?.includes(rewardOrigin.task))floatCoins(rewardOrigin);
+      })
       .catch(() =>
         alert("Đồng bộ thất bại. Hãy kiểm tra kết nối và lưu lại trước khi đóng trang."),
       );
   }
+}
+function coinOrigin(input,task) {
+  if(!input.checked)return;
+  const rect=input.getBoundingClientRect();
+  return {x:rect.right+12,y:rect.top,task:Number(task),role};
+}
+function floatCoins(origin) {
+  const toast=document.createElement("span");
+  toast.className="coin-reward";
+  toast.setAttribute("role","status");
+  toast.setAttribute("aria-label","Đã nhận 5 xu");
+  toast.style.left=Math.min(origin.x,window.innerWidth-100)+"px";
+  toast.style.top=Math.max(65,origin.y)+"px";
+  toast.innerHTML='<span class="pixel-coin" aria-hidden="true"></span><b aria-hidden="true">+5</b>';
+  document.body.append(toast);
+  setTimeout(()=>toast.remove(),1500);
 }
 async function api(path, method = "GET", body) {
   let r = await fetch("/api/shared" + path + "?profile=" + (role || "cin"), {
@@ -343,7 +362,7 @@ function render() {
         save(selected, "tasks", {
           ...day(selected).tasks,
           [j]: { ...task(selected, j), done: e.checked },
-        });
+        }, coinOrigin(e,j));
         render();
       }),
   );
@@ -470,7 +489,7 @@ function hinPage(){
       goals.map((g,j)=>'<label class="task"><input type="checkbox" data-hgoal="'+j+'" '+(day(selected).tasks?.[j]?.done?'checked':'')+'>'+esc(g)+'</label>').join('')+
       '<button class="btn" id="hin-weight">Ghi cân nặng</button><button class="btn" id="hin-photo">Nhật ký ảnh</button></section>');
     $("#hin-date").onchange=e=>{selected=+e.target.value;if(p==='home')location.hash='tasks';else render();};
-    app.querySelectorAll('[data-hgoal]').forEach(c=>c.onchange=()=>{save(selected,'tasks',{...day(selected).tasks,[c.dataset.hgoal]:{done:c.checked}});render();});
+    app.querySelectorAll('[data-hgoal]').forEach(c=>c.onchange=()=>{save(selected,'tasks',{...day(selected).tasks,[c.dataset.hgoal]:{done:c.checked}},coinOrigin(c,c.dataset.hgoal));render();});
     $("#hin-photo").onclick=()=>gymJournal(selected);
     $("#hin-weight").onclick=()=>form('Cân nặng ngày '+date(selected),field('Cân nặng (kg)','kg',day(selected).log?.kg,'number','required min="1" max="500" step="0.1"'),f=>save(selected,'log',{...day(selected).log,...f}));
   }

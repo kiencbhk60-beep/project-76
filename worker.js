@@ -175,9 +175,9 @@ export default {
         if (i === 75) {
           await db.batch([write,db.prepare("UPDATE profiles SET final=json_object('baseline',json(baseline),'updated',CURRENT_TIMESTAMP,'entries',json((SELECT json_group_array(json_object('day',day,'kind',kind,'value',json(value))) FROM entries WHERE email=?))) WHERE owner=?").bind(email,email)]);
         } else await write.run();
-        if(shared && key==="tasks")await gameState(env,role);
+        const rewards=shared && key==="tasks" ? (await gameState(env,role)).rewardedTasks : [];
         if (shared && key === "tasks") ctx.waitUntil(notifyCompletion(env,role,i,value));
-        return json({});
+        return json({rewardedTasks:rewards});
       }
       if (/^\/api\/photo\/\d+$/.test(p)) {
         let obj = await env.PHOTOS.get(email + "/" + p.split("/").pop());

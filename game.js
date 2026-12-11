@@ -76,10 +76,13 @@ export async function gameState(env,role,action){
     for(const p of rows.results)profiles[p.owner==="PUBLIC JOURNEY"?"cin":"hin"]=JSON.parse(p.baseline);
     const tasks=await env.DB.prepare("SELECT email,day,value FROM entries WHERE kind='tasks' AND email IN ('PUBLIC JOURNEY','HIN PUBLIC JOURNEY')").all();
     for(const t of tasks.results)entries[t.email==="PUBLIC JOURNEY"?"cin":"hin"][t.day]=JSON.parse(t.value);
-    advance(state,profiles,entries,journeyDay());
+    const currentDay=journeyDay();
+    const previousTasks=state[role]?.earned[currentDay]?.tasks || [];
+    advance(state,profiles,entries,currentDay);
+    const rewardedTasks=(state[role]?.earned[currentDay]?.tasks || []).filter(task=>!previousTasks.includes(task));
     if(action)transact(state,role,action);
     const result=await env.DB.prepare("UPDATE game_state SET value=?,version=version+1 WHERE id=1 AND version=?").bind(JSON.stringify(state),row.version).run();
-    if(result.meta.changes){delete state.seen;return {...state,gifts};}
+    if(result.meta.changes){delete state.seen;return {...state,gifts,rewardedTasks};}
   }
   throw Error("Có cập nhật đồng thời. Hãy thử lại.");
 }
