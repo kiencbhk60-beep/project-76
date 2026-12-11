@@ -1,4 +1,5 @@
 import {notifyCompletion,pushSettings} from "./push.js";
+import {gameState} from "./game.js";
 const json = (v, status = 200, headers = {}) =>
   Response.json(v, {
     status,
@@ -31,13 +32,16 @@ async function hash(password, salt) {
   );
 }
 export default {
+  async scheduled(event,env,ctx) {
+    ctx.waitUntil(gameState(env,"cin"));
+  },
   async fetch(req, env, ctx) {
     const u = new URL(req.url),
       shared = u.pathname.startsWith("/api/shared/"),
       p = shared ? "/api/" + u.pathname.slice("/api/shared/".length) : u.pathname,
       db = env.DB;
     if (!p.startsWith("/api/")) return env.ASSETS.fetch(req);
-    if (shared && !["/api/session","/api/profile","/api/entry","/api/progress"].includes(p) && !/^\/api\/photo\/(?:[0-9]|[1-6][0-9]|7[0-5])$/.test(p)) return json({},404);
+    if (shared && !["/api/session","/api/profile","/api/entry","/api/progress","/api/game"].includes(p) && !/^\/api\/photo\/(?:[0-9]|[1-6][0-9]|7[0-5])$/.test(p)) return json({},404);
     if (
       req.method === "POST" &&
       req.headers.get("Origin") &&
@@ -95,6 +99,10 @@ export default {
       const role = u.searchParams.get("profile") || "cin";
       if (!["cin","hin"].includes(role)) return json({},400);
       const email = role === "hin" ? "HIN " + session.email : session.email;
+      if(shared && p==="/api/game"){
+        try{return json(await gameState(env,role,req.method==="POST"?await req.json():null));}
+        catch(error){return json({error:error.message},400);}
+      }
       if (shared && p === "/api/progress") {
         const index=u.searchParams.get("day");
         if (!/^(?:[0-9]|[1-6][0-9]|7[0-5])$/.test(index)) return json({},400);
@@ -158,6 +166,7 @@ export default {
           value.photo = (shared ? "/api/shared/photo/" : "/api/photo/") + i + (role === "hin" ? "?profile=hin" : "");
         }
         if (JSON.stringify(value).length > 20000) return json({}, 413);
+        if(shared && key==="tasks")await gameState(env,role);
         const write = db
           .prepare(
             "INSERT INTO entries VALUES(?,?,?,?) ON CONFLICT(email,day,kind) DO UPDATE SET value=excluded.value",
@@ -166,6 +175,7 @@ export default {
         if (i === 75) {
           await db.batch([write,db.prepare("UPDATE profiles SET final=json_object('baseline',json(baseline),'updated',CURRENT_TIMESTAMP,'entries',json((SELECT json_group_array(json_object('day',day,'kind',kind,'value',json(value))) FROM entries WHERE email=?))) WHERE owner=?").bind(email,email)]);
         } else await write.run();
+        if(shared && key==="tasks")await gameState(env,role);
         if (shared && key === "tasks") ctx.waitUntil(notifyCompletion(env,role,i,value));
         return json({});
       }

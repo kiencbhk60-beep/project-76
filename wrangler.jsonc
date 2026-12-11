@@ -27,5 +27,10 @@
                             ],
     "vars":  {
                  "PUSH_PUBLIC_KEY":  "BMVmh8SHbW6A4s4YbOus-lZkVAuM__HZ1g4HQ0DEga2zPCJOH4ZtubUeBDaJUlvQhZ_0nXGgPYhJ2TR07F5ZNd8"
-             }
+             },
+    "triggers":  {
+                     "crons":  [
+                                   "0 17 * * *"
+                               ]
+                 }
 }

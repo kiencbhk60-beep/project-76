@@ -1,5 +1,6 @@
 import {pepLines} from "./pep.js";
 import {mountNotifications} from "./notifications.js";
+import {mountShop} from "./shop.js";
 const $ = (s) => document.querySelector(s),
   app = $("#app"),
   modal = $("#modal"),
@@ -103,6 +104,7 @@ function save(i, key, value) {
     const body = JSON.stringify({ i, key, value });
     queue = queue
       .then(() => api("/entry", "POST", body))
+      .then(() => window.dispatchEvent(new Event("game-updated")))
       .catch(() =>
         alert("Đồng bộ thất bại. Hãy kiểm tra kết nối và lưu lại trước khi đóng trang."),
       );
@@ -400,6 +402,7 @@ function profileGate() {
   $("#other-person").onclick=()=>chooseProfile("");
 }
 function profileBar() {
+  mountShop(app,role);
   app.insertAdjacentHTML("afterbegin",'<div class="profile-strip"><strong>'+esc(baseline.name)+'</strong><span>'+baseline.height+' cm · '+baseline.kg+' kg ban đầu</span><button class="link" id="finish">Tổng kết ngày 76</button><button class="link" id="switch-person">Đổi hồ sơ</button></div>');
   $("#switch-person").onclick=()=>chooseProfile("");
   $("#finish").onclick=finalDay;
